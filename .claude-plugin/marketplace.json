@@ -1,0 +1,17 @@
+{
+  "name": "litfetch",
+  "owner": {
+    "name": "oncechao"
+  },
+  "plugins": [
+    {
+      "name": "litfetch",
+      "source": "./",
+      "description": "经管文献检索与下载（OpenAlex、SSRN、知网、学校订阅、Google Scholar 公开版本）",
+      "version": "0.2.0"
+    }
+  ],
+  "metadata": {
+    "description": "litfetch：面向管理学、经济学研究者的文献检索与下载插件"
+  }
+}

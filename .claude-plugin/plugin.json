@@ -1,0 +1,9 @@
+{
+  "name": "litfetch",
+  "version": "0.2.0",
+  "description": "经管文献检索与下载：OpenAlex + SSRN + 知网多源检索、按期刊等级排序；下载时依次走开放获取、学校订阅（你的 Chrome）、作者公开版本（Google Scholar 等）。",
+  "author": { "name": "oncechao" },
+  "repository": "https://github.com/oncechao/litfetch",
+  "license": "MIT",
+  "keywords": ["literature", "papers", "economics", "management", "cnki", "openalex", "ssrn"]
+}
