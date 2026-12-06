@@ -1,6 +1,6 @@
 ---
 name: litfetch
-description: 经管（管理学、经济学）文献检索与下载。用 OpenAlex + SSRN + 知网检索，结果去重合并、按相关度/被引/期刊等级（UTD24、FT50、Top5、中文顶刊）排序；下载时先找开放获取版本，找不到再用用户学校的 CARSI 机构登录（通过用户自己的 Chrome）或知网下载，自动命名并生成 references.bib。Use when the user asks to find, search, look up, or download papers/literature/文献/论文, build a reading list, get a paper's references or citing papers, or batch-download from a DOI list or .bib file — especially in management, economics, finance, accounting, marketing, or Chinese-language (知网) literature.
+description: 经管（管理学、经济学）文献检索与下载。先用 paper-search（openags/paper-search-mcp）多源检索和下载，再用 OpenAlex + 知网补充，结果去重合并、按相关度/被引/期刊等级（UTD24、FT50、Top5、中文顶刊）排序；下载时先交给 paper-search、再找开放获取版本，找不到再用用户学校的 CARSI 机构登录（通过用户自己的 Chrome）或知网下载，自动命名并生成 references.bib。Use when the user asks to find, search, look up, or download papers/literature/文献/论文, build a reading list, get a paper's references or citing papers, or batch-download from a DOI list or .bib file — especially in management, economics, finance, accounting, marketing, or Chinese-language (知网) literature.
 ---
 
 # litfetch：经管文献检索与下载
@@ -16,7 +16,9 @@ description: 经管（管理学、经济学）文献检索与下载。用 OpenAl
 litfetch search "<query>" --json [-n 20] [-y 2015-] [--top] [--sort score|cites|year] [--field econmgmt|econ|mgmt|all]
 ```
 
-- 英文查询默认查 OpenAlex（限经济+管理领域）和 SSRN；查询里有中文默认查知网。`-s openalex,ssrn,crossref,semantic,cnki` 可自选。
+- 英文查询默认先用 paper-search 查多个数据源（OpenAlex、Crossref、Semantic Scholar、SSRN、CORE、OpenAIRE、Europe PMC、DOAJ、BASE），
+  同时用 litfetch 自己的 OpenAlex（限经济+管理领域），合并去重后排序。查询里有中文默认查知网（paper-search 不含知网）。
+  `-s papersearch,openalex,ssrn,crossref,semantic,core,cnki` 可自选；`papersearch` 表示上面那组默认数据源。
 - `--top` 只保留 UTD24 / FT50 / 经济学 Top5 / 中文顶刊。用户说“顶刊”“好期刊”时加上。
 - 跨学科题目（如心理学、计算机交叉）用 `--field all`。
 - 每次检索会把结果按序号存下来，供后续 `litfetch get 1 3 5` 使用。
@@ -41,7 +43,9 @@ litfetch get --from refs.txt  # 每行一个 DOI / 标题 / 整条参考文献�
 litfetch get ... -o <目录> --json
 ```
 
-流程：先并发尝试所有开放获取版本（arXiv、NBER、OpenAlex/Unpaywall 记录的仓储地址），
+流程：先交给 paper-search 的 download_with_fallback（数据源原生下载 → CORE/OpenAIRE 等开放仓储 → Unpaywall，
+始终关闭其 Sci-Hub 选项），并发、每篇最多约 2 分钟；拿不到的再走 litfetch 原有途径：
+先并发尝试所有开放获取版本（arXiv、NBER、OpenAlex/Unpaywall 记录的仓储地址），
 失败的再用学校权限下载（学校 VPN aTrust 已连上时，出版社按学校 IP 放行；否则靠 CARSI 登录）；
 学校也没订阅的（litfetch 会读出版社页面上的“Your institution does not have access”直接判断，不再干等），
 最后找作者公开的版本（配置 `fallback_search`）：
@@ -79,4 +83,4 @@ Google Scholar 出现人机验证时直接跳过，不替用户验证。不使�
 - `litfetch status`：配置文件位置、下载目录、专用浏览器里已保存登录的站点。
 - 配置文件 `~/.litfetch/config.toml`：下载目录、OpenAlex API key、Unpaywall 邮箱、下载间隔等。
 - 提示“OpenAlex 今日免费检索额度已用完”时，告诉用户去 openalex.org 注册免费 API key 填入配置（额度 ×10）；此时检索会自动退回 Crossref/Semantic Scholar，质量较差。
-- 底层的多源检索来自 paper-search（openags/paper-search-mcp）；需要它支持而 litfetch 未直接暴露的数据源时，可用 `-s` 指定，或直接用 `paper-search` 命令。
+- 检索和下载的第一步都来自 paper-search（openags/paper-search-mcp）；没装时自动跳过，直接用 litfetch 原有流程。需要它支持而默认没开的数据源（如 arxiv、pubmed、zenodo、hal）时用 `-s` 指定。不要调用它的 Sci-Hub 选项。

@@ -16,18 +16,21 @@ import httpx
 
 from . import rank
 from .config import LAST_SEARCH, Config
-from .fetch import append_bib, download_from, download_oa
+from .fetch import append_bib, download_from, download_oa, safe_filename, unique_path
 from .models import Paper, extract_arxiv_id, has_cjk, norm_title, normalize_doi
 from .sources import crossref, openalex, papersearch
 
 QUOTA_NOTE = ("OpenAlex 今日免费检索额度已用完（不带 API key 约每天 100 次）。"
               "到 openalex.org 注册免费 API key，填进 ~/.litfetch/config.toml 的 openalex_api_key，额度提高 10 倍")
 
-EN_DEFAULT = ["openalex", "ssrn"]
-ZH_DEFAULT = ["cnki"]
+# 英文检索先交给 paper-search 的多个数据源，再并上 litfetch 自己的 OpenAlex（带学科过滤和期刊等级）
+PS_DEFAULT = ["openalex", "crossref", "semantic", "ssrn", "core", "openaire", "europepmc", "doaj", "base"]
+EN_DEFAULT = ["papersearch", "openalex"]
+ZH_DEFAULT = ["cnki"]                        # paper-search 不含知网，中文仍走知网
 PAPERSEARCH_SOURCES = {
     "ssrn", "crossref", "semantic", "core", "openaire", "base", "doaj", "zenodo",
     "arxiv", "pubmed", "europepmc", "dblp", "hal", "openreview", "citeseerx",
+    "google_scholar", "pmc", "acm", "biorxiv", "medrxiv", "iacr", "unpaywall",
 }
 
 
@@ -64,9 +67,12 @@ async def search(
             jobs.append(("openalex", openalex.search(
                 client, query, fetch_n, None if field == "all" else field, years, issns)))
         ps = [s for s in sources if s in PAPERSEARCH_SOURCES]
+        if "papersearch" in sources:
+            ps = list(dict.fromkeys(PS_DEFAULT + ps))
         if ps:
             if papersearch.available():
-                jobs.append(("paper-search", papersearch.search(query, ps, max(5, fetch_n // 2))))
+                jobs.insert(0, ("paper-search", papersearch.search(
+                    query, ps, max(5, fetch_n // 2), timeout=90, years=years)))
             else:
                 notes.append("未安装 paper-search，已跳过：" + ",".join(ps))
         results = await asyncio.gather(*(j for _, j in jobs), return_exceptions=True)
@@ -328,7 +334,38 @@ async def download(
                 results.append(Result(tok, "", False, reason="无法识别：既不是检索序号、DOI，也没按标题找到"))
             else:
                 todo.append((tok, p))
-        await asyncio.gather(*(_enrich(client, p) for _, p in todo))
+
+        # 第零阶段：先交给 paper-search（数据源原生下载 → 开放仓储 → Unpaywall；不用 Sci-Hub），并发
+        rest = todo
+        if mode in ("auto", "oa") and papersearch.available():
+            en_todo = [(t, p) for t, p in todo if p.lang != "zh"]
+            if en_todo:
+                _log(f"先用 paper-search 下载 {len(en_todo)} 篇……")
+                sem = asyncio.Semaphore(4)
+
+                async def ps_one(tok: str, p: Paper):
+                    async with sem:
+                        try:
+                            data, info = await asyncio.wait_for(
+                                papersearch.download(p, cfg.unpaywall_email, timeout=75), 120)
+                        except asyncio.TimeoutError:
+                            data, info = None, "paper-search 超时"
+                    return tok, p, data, info
+
+                ps_failed: dict[str, str] = {}
+                for tok, p, data, info in await asyncio.gather(*(ps_one(t, p) for t, p in en_todo)):
+                    if data:
+                        dest.mkdir(parents=True, exist_ok=True)
+                        path = unique_path(dest, safe_filename(p))
+                        path.write_bytes(data)
+                        results.append(Result(tok, p.title, True, str(path), "paper-search", info))
+                        _log(f"  ✓ {p.title[:60]}（{info}）")
+                    else:
+                        ps_failed[tok] = info
+                rest = [(t, p) for t, p in todo if p.lang == "zh" or t in ps_failed]
+                if ps_failed:
+                    _log(f"paper-search 没拿到 {len(ps_failed)} 篇，改用 litfetch 原有途径……")
+        await asyncio.gather(*(_enrich(client, p) for _, p in rest))
 
         # 第一阶段：开放获取（并发）
         need_browser: list[tuple[str, Paper, str]] = []
@@ -342,13 +379,13 @@ async def download(
                     path, info, _ = await download_oa(client, p, dest, cfg.unpaywall_email)
                 return tok, p, path, info
 
-            for tok, p, path, info in await asyncio.gather(*(oa_one(t, p) for t, p in todo)):
+            for tok, p, path, info in await asyncio.gather(*(oa_one(t, p) for t, p in rest)):
                 if path:
                     results.append(Result(tok, p.title, True, str(path), "开放获取", info))
                 else:
                     need_browser.append((tok, p, info))
         else:
-            need_browser = [(t, p, "") for t, p in todo]
+            need_browser = [(t, p, "") for t, p in rest]
 
     # 第二阶段：机构订阅（你的 Chrome）+ 知网（专用浏览器），串行并带随机间隔
     if need_browser and mode in ("auto", "inst"):

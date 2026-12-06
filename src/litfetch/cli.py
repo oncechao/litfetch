@@ -51,7 +51,7 @@ def _print_table(papers: list[Paper], title: str = "") -> None:
 def _paper_json(p: Paper) -> dict:
     d = p.to_dict()
     d["abstract"] = d["abstract"][:500]
-    for k in ("rank_hint", "openalex_id"):
+    for k in ("rank_hint", "openalex_id", "ps_ids"):
         d.pop(k, None)
     return d
 
@@ -156,18 +156,18 @@ async def cmd_status(a) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="litfetch",
-        description="经管文献检索与下载：OpenAlex + SSRN + 知网检索；开放获取优先，失败时用学校 CARSI 登录下载。",
+        description="经管文献检索与下载：先用 paper-search 多源检索和下载，再用 OpenAlex、学校登录（CARSI / VPN）、知网补充。",
     )
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("search", help="检索文献（英文默认 OpenAlex+SSRN，含中文默认知网）")
+    s = sub.add_parser("search", help="检索文献（英文默认 paper-search 多源 + OpenAlex，含中文默认知网）")
     s.add_argument("query")
     s.add_argument("-n", type=int, default=20, help="返回条数（默认 20）")
     s.add_argument("-y", "--years", help="年份，如 2015-  2018-2023  2024")
     s.add_argument("--field", default="econmgmt", choices=["econmgmt", "econ", "mgmt", "all"],
                    help="OpenAlex 学科过滤（默认经济+管理，all 不过滤）")
-    s.add_argument("-s", "--sources", help="数据源，逗号分隔：openalex,ssrn,crossref,semantic,cnki …")
+    s.add_argument("-s", "--sources", help="数据源，逗号分隔：papersearch（paper-search 默认多源）,openalex,ssrn,crossref,semantic,core,cnki …")
     s.add_argument("--zh", action="store_true", help="强制只查知网")
     s.add_argument("--top", action="store_true", help="只保留 UTD24 / FT50 / Top5 / 中文顶刊")
     s.add_argument("--sort", default="score", choices=["score", "cites", "year"])
@@ -184,7 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("items", nargs="*")
     g.add_argument("-o", "--output", help="保存目录（默认见配置文件）")
     g.add_argument("--from", dest="from_file", help="从文件批量读取：每行一个 DOI/标题/参考文献，或 .bib")
-    g.add_argument("--oa-only", action="store_true", help="只用开放获取，不开浏览器")
+    g.add_argument("--oa-only", action="store_true", help="只用 paper-search 和开放获取，不开浏览器")
     g.add_argument("--inst-only", action="store_true", help="跳过开放获取，直接用学校登录下载")
     g.add_argument("--headless", action="store_true", default=None, help="隐藏浏览器窗口（更容易被人机验证拦截）")
     g.add_argument("--no-bib", action="store_true", help="不写 references.bib")

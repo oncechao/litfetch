@@ -26,6 +26,7 @@ class Paper:
     arxiv_id: str = ""
     openalex_id: str = ""
     cnki_url: str = ""         # 知网详情页（知网文献走浏览器下载）
+    ps_ids: list[str] = field(default_factory=list)     # paper-search 里的“数据源|编号”，下载时先交给 paper-search
     lang: str = "en"
     tier: list[str] = field(default_factory=list)       # 期刊等级标签，如 UTD24 / FT50
     rank_hint: float = 0.0     # 数据源给出的相关度位置分（0~1，越大越相关）

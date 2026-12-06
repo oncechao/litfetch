@@ -57,6 +57,9 @@ def _merge_into(base: Paper, other: Paper) -> None:
     for s in other.sources:
         if s not in base.sources:
             base.sources.append(s)
+    for i in other.ps_ids:
+        if i not in base.ps_ids:
+            base.ps_ids.append(i)
     base.rank_hint = max(base.rank_hint, other.rank_hint)
 
 

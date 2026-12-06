@@ -2,11 +2,14 @@
 
 面向管理学、经济学研究者的命令行工具 + Claude Code 插件。
 
-- **检索**：OpenAlex（限经济+管理领域）+ SSRN（经 [paper-search-mcp](https://github.com/openags/paper-search-mcp)）+ 知网。
+- **检索**：先用 [paper-search-mcp](https://github.com/openags/paper-search-mcp) 查多个数据源
+  （OpenAlex、Crossref、Semantic Scholar、SSRN、CORE、OpenAIRE、Europe PMC、DOAJ、BASE），
+  再并上 litfetch 自己的 OpenAlex（限经济+管理领域）；中文查知网。
   多源结果按 DOI/标题去重，期刊版与 SSRN/NBER 工作论文版合并为一条；
   按“查询词覆盖 + 数据源相关度 + 被引 + 期刊等级”排序，标注 UTD24 / FT50 / Top5 / 中文顶刊。
 - **引用扩展**：`refs` 看参考文献，`cites` 看施引文献。
 - **下载**，每篇依次尝试，拿到就停：
+  0. paper-search 的 `download_with_fallback`：数据源原生下载 → 开放仓储 → Unpaywall（Sci-Hub 选项始终关闭）；
   1. 开放获取：arXiv、NBER、OpenAlex、Unpaywall、Semantic Scholar 记录的全文地址（并发）；
   2. 学校订阅：在你自己的 Chrome 里打开出版社 PDF 链接（学校 VPN 或 CARSI 登录生效）；
      能从页面读出“学校没订这篇”时立即跳过，不干等；

@@ -1,6 +1,6 @@
 [project]
 name = "litfetch"
-version = "0.2.0"
+version = "0.3.0"
 description = "经管文献检索与下载：OpenAlex/SSRN/知网检索，开放获取 + CARSI 机构登录下载"
 requires-python = ">=3.11"
 dependencies = [
