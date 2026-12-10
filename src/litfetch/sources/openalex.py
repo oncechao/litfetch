@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import os
+import re
+from dataclasses import dataclass
 
 import httpx
 
@@ -140,6 +142,51 @@ async def search(
     results = r.json().get("results", [])
     n = max(len(results), 1)
     return [work_to_paper(w, rank_hint=1 - i / n) for i, w in enumerate(results)]
+
+
+@dataclass
+class Journal:
+    name: str
+    issns: list[str]
+    names: list[str]          # 刊名、缩写、别名，用来匹配其他数据源结果里的期刊名
+    works: int = 0
+
+
+def norm_venue(name: str) -> str:
+    t = (name or "").lower().replace("&", " and ")
+    t = re.sub(r"^the\s+", "", t.strip())
+    return re.sub(r"[^a-z0-9一-鿿]+", "", t)
+
+
+_ISSN = re.compile(r"^\d{4}-?\d{3}[\dxX]$")
+
+
+async def find_journal(client: httpx.AsyncClient, text: str) -> Journal | None:
+    """刊名或 ISSN → 期刊（取 OpenAlex 里最匹配、发文最多的那本）。"""
+    text = text.strip()
+    if _ISSN.match(text):
+        issn = text.upper() if "-" in text else f"{text[:4]}-{text[4:]}".upper()
+        r = await _get(client, f"/sources/issn:{issn}", {})
+        cands = [r.json()] if r.status_code == 200 else []
+    else:
+        r = await _get(client, "/sources", {"search": text, "per_page": "10"})
+        cands = r.json().get("results", []) if r.status_code == 200 else []
+    want = norm_venue(text)
+
+    def names(src: dict) -> list[str]:
+        return [n for n in [src.get("display_name"), src.get("abbreviated_title"),
+                            *(src.get("alternate_titles") or [])] if n]
+
+    def score(src: dict) -> tuple:
+        exact = any(norm_venue(n) == want for n in names(src)) or text.upper() in (src.get("issn") or [])
+        return (exact, src.get("works_count") or 0)
+
+    cands = [c for c in cands if c and c.get("issn")]
+    if not cands:
+        return None
+    best = max(cands, key=score)
+    return Journal(name=best.get("display_name") or text, issns=best.get("issn") or [],
+                   names=names(best), works=best.get("works_count") or 0)
 
 
 async def get_by_doi(client: httpx.AsyncClient, doi: str) -> Paper | None:

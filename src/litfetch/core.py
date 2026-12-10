@@ -50,18 +50,46 @@ async def search(
     top: bool = False,
     sort: str = "score",
     headless: bool | None = None,
+    journal: str | None = None,
 ) -> tuple[list[Paper], list[str]]:
     if not sources:
-        sources = ZH_DEFAULT if has_cjk(query) else EN_DEFAULT
+        sources = ZH_DEFAULT if has_cjk(query) or has_cjk(journal or "") else EN_DEFAULT
     notes: list[str] = []
     fetch_n = max(limit * 5, 60) if top else limit
     collected: list[Paper] = []
+    venue_names: list[str] = []          # 限定期刊时，用来筛其他数据源的结果
 
     async with httpx.AsyncClient() as client:
+        jrnl = None
+        oa_quota = False
+        if journal:
+            try:
+                jrnl = await openalex.find_journal(client, journal)
+            except openalex.QuotaExceeded:
+                oa_quota = True
+            except httpx.HTTPError:
+                pass
+            if not jrnl:                      # OpenAlex 没有或额度用完：改查 Crossref（无每日额度）
+                cr = await crossref.find_journal(client, journal)
+                if cr:
+                    jrnl = openalex.Journal(name=cr[0], issns=cr[1], names=[cr[0]])
+            if oa_quota:
+                notes.append(QUOTA_NOTE)
+            if jrnl:
+                venue_names = jrnl.names
+                notes.append(f"限定期刊：{jrnl.name}（ISSN {', '.join(jrnl.issns)}）")
+            else:
+                venue_names = [journal]
+                notes.append(f"OpenAlex 和 Crossref 都没找到期刊“{journal}”，只按刊名筛选其他数据源的结果")
+            fetch_n = max(fetch_n, limit * 3, 100)    # 期刊内检索：多取一些再筛
         jobs = []
-        if "openalex" in sources:
+        if jrnl:                              # 期刊内检索：Crossref 按 ISSN 查，不受 OpenAlex 额度影响
+            jobs.append(("crossref", crossref.search_journal(client, jrnl.issns, query, fetch_n, years)))
+        if "openalex" in sources and not (journal and not jrnl) and not oa_quota:
             issns = None
-            if top:
+            if jrnl:
+                issns = jrnl.issns
+            elif top:
                 from .journals import tier_issns
                 issns = await tier_issns(client) or None
             jobs.append(("openalex", openalex.search(
@@ -71,8 +99,10 @@ async def search(
             ps = list(dict.fromkeys(PS_DEFAULT + ps))
         if ps:
             if papersearch.available():
+                # 限定期刊时把刊名带进查询，Crossref 等按引文匹配的数据源更容易命中该刊；结果之后再按刊名筛
+                ps_query = f"{query} {jrnl.name if jrnl else journal}" if journal else query
                 jobs.insert(0, ("paper-search", papersearch.search(
-                    query, ps, max(5, fetch_n // 2), timeout=90, years=years)))
+                    ps_query, ps, min(max(5, fetch_n // 2), 30), timeout=90, years=years)))
             else:
                 notes.append("未安装 paper-search，已跳过：" + ",".join(ps))
         results = await asyncio.gather(*(j for _, j in jobs), return_exceptions=True)
@@ -106,6 +136,9 @@ async def search(
                 notes.append("知网：" + msg)
 
     merged = rank.merge(collected)
+    if venue_names:
+        want = {openalex.norm_venue(n) for n in venue_names}
+        merged = [p for p in merged if openalex.norm_venue(p.venue) in want]
     if years:
         merged = [p for p in merged if _in_years(p.year, years)]
     rank.score(merged, query)

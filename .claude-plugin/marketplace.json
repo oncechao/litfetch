@@ -8,7 +8,7 @@
       "name": "litfetch",
       "source": "./",
       "description": "经管文献检索与下载（OpenAlex、SSRN、知网、学校订阅、Google Scholar 公开版本）",
-      "version": "0.3.0"
+      "version": "0.4.0"
     }
   ],
   "metadata": {

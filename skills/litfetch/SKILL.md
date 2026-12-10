@@ -13,12 +13,15 @@ description: 经管（管理学、经济学）文献检索与下载。先用 pap
 ## 检索
 
 ```bash
-litfetch search "<query>" --json [-n 20] [-y 2015-] [--top] [--sort score|cites|year] [--field econmgmt|econ|mgmt|all]
+litfetch search "<query>" --json [-n 20] [-y 2015-] [--top] [--sort score|cites|year] [--field econmgmt|econ|mgmt|all] [-j <刊名或ISSN>]
 ```
 
 - 英文查询默认先用 paper-search 查多个数据源（OpenAlex、Crossref、Semantic Scholar、SSRN、CORE、OpenAIRE、Europe PMC、DOAJ、BASE），
   同时用 litfetch 自己的 OpenAlex（限经济+管理领域），合并去重后排序。查询里有中文默认查知网（paper-search 不含知网）。
   `-s papersearch,openalex,ssrn,crossref,semantic,core,cnki` 可自选；`papersearch` 表示上面那组默认数据源。
+- 用户要看**某一本期刊**的文章时用 `-j/--journal`，填刊名（如 "Acta Psychologica"、"Asia Pacific Journal of Marketing & Logistics"）或 ISSN。
+  litfetch 先在 OpenAlex（额度用完时改用 Crossref）查出这本刊的全部 ISSN，再在刊内检索，其他数据源的结果按刊名筛掉别的期刊；
+  学科过滤自动失效。要“最新的”加 `--sort year` 和 `-y`。中文期刊不在 OpenAlex/Crossref 时只按刊名筛知网结果。
 - `--top` 只保留 UTD24 / FT50 / 经济学 Top5 / 中文顶刊。用户说“顶刊”“好期刊”时加上。
 - 跨学科题目（如心理学、计算机交叉）用 `--field all`。
 - 每次检索会把结果按序号存下来，供后续 `litfetch get 1 3 5` 使用。

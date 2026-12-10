@@ -47,6 +47,7 @@ claude plugin install litfetch@litfetch
 
 ```bash
 litfetch search "CEO overconfidence investment" --top          # 只看顶刊
+litfetch search "consumer behavior" -j "Acta Psychologica" -y 2026- --sort year   # 只看某本期刊（刊名或 ISSN）
 litfetch search "数字化转型 企业绩效" -y 2020-                    # 中文自动查知网
 litfetch get 1 3 5                                             # 下载上次结果的第 1、3、5 篇（支持 1-10）
 litfetch get 10.1111/j.1540-6261.2005.00813.x                  # 按 DOI

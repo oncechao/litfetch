@@ -63,6 +63,7 @@ async def cmd_search(a) -> int:
         sources = ["cnki"]
     papers, notes = await core.search(
         cfg, a.query, a.n, a.years, a.field, sources, a.top, a.sort, headless=a.headless,
+        journal=a.journal,
     )
     if a.json:
         print(json.dumps({"query": a.query, "notes": notes, "papers": [_paper_json(p) for p in papers]},
@@ -170,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-s", "--sources", help="数据源，逗号分隔：papersearch（paper-search 默认多源）,openalex,ssrn,crossref,semantic,core,cnki …")
     s.add_argument("--zh", action="store_true", help="强制只查知网")
     s.add_argument("--top", action="store_true", help="只保留 UTD24 / FT50 / Top5 / 中文顶刊")
+    s.add_argument("-j", "--journal", help="只看某本期刊：刊名或 ISSN，如 \"Acta Psychologica\" 或 1355-5855")
     s.add_argument("--sort", default="score", choices=["score", "cites", "year"])
     s.add_argument("--headless", action="store_true", default=None, help="知网检索时隐藏浏览器窗口")
     s.add_argument("--json", action="store_true", help="输出 JSON（给脚本或 Claude 用）")

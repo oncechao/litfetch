@@ -65,29 +65,100 @@ async def find_versions(client: httpx.AsyncClient, title: str) -> list[str]:
     return [d for d in await _matching_dois(client, title, rows=8) if d.startswith(_WP_PREFIX)]
 
 
-async def get_by_doi(client: httpx.AsyncClient, doi: str) -> Paper | None:
-    try:
-        r = await client.get(f"{API}/works/{doi}", headers=UA, timeout=20)
-        if r.status_code != 200:
-            return None
-        m = r.json()["message"]
-    except (httpx.HTTPError, ValueError, KeyError):
-        return None
+def _to_paper(m: dict, rank_hint: float = 0.0) -> Paper:
     year = None
-    for key in ("published-print", "published-online", "issued"):
+    for key in ("issued", "published-online", "published-print"):   # issued 是最早的发表日期
         parts = ((m.get(key) or {}).get("date-parts") or [[None]])[0]
         if parts and parts[0]:
             year = int(parts[0])
             break
     authors = [" ".join(x for x in (a.get("given"), a.get("family")) if x) for a in m.get("author") or []]
+    doi = normalize_doi(m.get("DOI"))
     return Paper(
         title=re.sub(r"<[^>]+>", "", (m.get("title") or [""])[0]),
         authors=[a for a in authors if a],
         year=year,
         venue=(m.get("container-title") or [""])[0],
         publisher=m.get("publisher") or "",
-        doi=normalize_doi(m.get("DOI")),
+        doi=doi,
         url=m.get("URL") or f"https://doi.org/{doi}",
         citations=m.get("is-referenced-by-count"),
+        abstract=re.sub(r"<[^>]+>", "", m.get("abstract") or ""),
         sources=["crossref"],
+        rank_hint=rank_hint,
     )
+
+
+async def get_by_doi(client: httpx.AsyncClient, doi: str) -> Paper | None:
+    try:
+        r = await client.get(f"{API}/works/{doi}", headers=UA, timeout=20)
+        if r.status_code != 200:
+            return None
+        return _to_paper(r.json()["message"])
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+
+
+_ISSN = re.compile(r"^\d{4}-?\d{3}[\dxX]$")
+
+
+def _norm_venue(name: str) -> str:
+    t = (name or "").lower().replace("&", " and ")
+    t = re.sub(r"^the\s+", "", t.strip())
+    return re.sub(r"[^a-z0-9一-鿿]+", "", t)
+
+
+async def find_journal(client: httpx.AsyncClient, text: str) -> tuple[str, list[str]] | None:
+    """刊名或 ISSN → (刊名, ISSN 列表)。Crossref 没有每日额度，作 OpenAlex 的备用。"""
+    text = text.strip()
+    try:
+        if _ISSN.match(text):
+            issn = text if "-" in text else f"{text[:4]}-{text[4:]}"
+            r = await client.get(f"{API}/journals/{issn}", headers=UA, timeout=20)
+            items = [r.json()["message"]] if r.status_code == 200 else []
+        else:
+            q = text.replace("&", " and ")
+            r = await client.get(f"{API}/journals", params={"query": q, "rows": "10"}, headers=UA, timeout=20)
+            items = r.json()["message"]["items"] if r.status_code == 200 else []
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+    items = [i for i in items if i.get("ISSN")]
+    if not items:
+        return None
+    want = _norm_venue(text)
+    exact = [i for i in items if _norm_venue(i.get("title", "")) == want or text.upper() in i["ISSN"]]
+    if not exact:
+        return None                    # 刊名对不上就不猜，免得搜到别的期刊
+    best = max(exact, key=lambda i: (i.get("counts") or {}).get("total-dois") or 0)
+    return best["title"], list(dict.fromkeys(best["ISSN"]))
+
+
+async def search_journal(client: httpx.AsyncClient, issns: list[str], query: str, limit: int = 50,
+                         years: str | None = None) -> list[Paper]:
+    """在一本期刊内按关键词检索（Crossref /journals/{issn}/works）。"""
+    filters = ["type:journal-article"]
+    if years:
+        a, _, b = years.partition("-") if "-" in years else (years, "", years)
+        if a:
+            filters.append(f"from-pub-date:{a}-01-01")
+        if b:
+            filters.append(f"until-pub-date:{b}-12-31")
+    seen: dict[str, Paper] = {}
+    for issn in issns[:2]:
+        try:
+            r = await client.get(f"{API}/journals/{issn}/works", headers=UA, timeout=30, params={
+                "query.bibliographic": query, "filter": ",".join(filters), "rows": str(min(limit, 200)),
+            })
+            if r.status_code != 200:
+                continue
+            items = r.json()["message"]["items"]
+        except (httpx.HTTPError, ValueError, KeyError):
+            continue
+        n = max(len(items), 1)
+        for i, m in enumerate(items):
+            p = _to_paper(m, rank_hint=1 - i / n)
+            if p.doi and p.doi not in seen:
+                seen[p.doi] = p
+        if seen:
+            break
+    return list(seen.values())
